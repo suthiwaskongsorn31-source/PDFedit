@@ -527,9 +527,17 @@ async function editExisting(P, p) {
   const font = guessFont(fname, l.str); const bold = /bold|black|heavy|semibold|demi/i.test(fname); const italic = /italic|oblique/i.test(fname);
   const miss = msFontHint(fname); if (miss && !E._hinted?.[miss]) { (E._hinted ||= {})[miss] = 1; toast(`ไฟล์นี้ใช้ฟอนต์ ${miss} — กดเลือกฟอนต์ › "+ เพิ่มฟอนต์จากเครื่อง" เพื่อให้เหมือนต้นฉบับ 100% (ตอนนี้ใช้ ${fontLabel(font)} แทน)`); }
   const { bg, fg } = sampleColors(P, l);
+  let startText = l.str;
+  let fcheck = null; try { fcheck = (await ensureFace({ font })).d; } catch (e) { }
+  if (isGarbledText(startText, fcheck)) { // the PDF has no proper Thai text mapping → read what's on screen with OCR
+    try { busy(true, 'ข้อความในไฟล์เข้ารหัสแบบพิเศษ — กำลังอ่านจากภาพด้วย OCR…'); const t = await ocrLine(P.pi, l); if (t) startText = t;
+      toast('ข้อความต้นฉบับเข้ารหัสแบบพิเศษ จึงอ่านด้วย OCR แทน — กรุณาตรวจทานก่อนบันทึก'); }
+    catch (e) { console.warn(e); startText = startText.replace(/[\u0000-\u001F\uFFFD\uE000-\uF8FF\u0080-\u009F]+/g, '…'); toast('อ่านข้อความต้นฉบับไม่ได้ — พิมพ์ข้อความใหม่ทับได้เลย', 'err'); }
+    finally { busy(false); }
+  }
   pushUndo(); const arr = (E.annots[P.pi] ||= []);
   arr.push({ type: 'white', x: l.x - 1.5, y: l.y - 0.5, w: l.w + 3, h: l.h + 1, color: bg, _orig: true, _line: { x: l.x, y: l.y, w: l.w, h: l.h } });
-  const o = { type: 'text', text: l.str, font, bold, italic, underline: false, strike: false, align: 'left', color: fg, bg: 'none', lh: 1, ls: 0, size: Math.round(l.size * 10) / 10, opacity: 100, x: l.x, y: l.y };
+  const o = { type: 'text', text: startText, font, bold, italic, underline: false, strike: false, align: 'left', color: fg, bg: 'none', lh: 1, ls: 0, size: Math.round(l.size * 10) / 10, opacity: 100, x: l.x, y: l.y };
   try { const F = await ensureFace(o); const L = layoutText(o, F); o.y = l.base - L.asc; } catch (e) { toast(e.message, 'err'); }
   arr.push(o); E.sel = { p: P.pi, i: arr.length - 1 }; Object.assign(E.p, { font, bold, italic, size: o.size, color: fg });
   P.lines = P.lines.filter(x => x !== l); syncPropsUI(); redraw(P.pi); editText(P, o, false, true);

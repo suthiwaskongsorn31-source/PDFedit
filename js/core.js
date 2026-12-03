@@ -420,6 +420,30 @@ async function pdfText(W, o, { searchable = true } = {}) {
   return L;
 }
 
+/* ---------- repair Thai text extracted from PDFs ---------- */
+// Microsoft Thai fonts put shifted vowel / tone-mark glyphs in the Private Use Area (U+F700–F71A)
+const TH_PUA = { 0xF700: 0x0E10, 0xF701: 0x0E34, 0xF702: 0x0E35, 0xF703: 0x0E36, 0xF704: 0x0E37, 0xF705: 0x0E48, 0xF706: 0x0E49, 0xF707: 0x0E4A, 0xF708: 0x0E4B, 0xF709: 0x0E4C,
+  0xF70A: 0x0E48, 0xF70B: 0x0E49, 0xF70C: 0x0E4A, 0xF70D: 0x0E4B, 0xF70E: 0x0E4C, 0xF70F: 0x0E0D, 0xF710: 0x0E31, 0xF711: 0x0E4D, 0xF712: 0x0E47, 0xF713: 0x0E48, 0xF714: 0x0E49,
+  0xF715: 0x0E4A, 0xF716: 0x0E4B, 0xF717: 0x0E4C, 0xF718: 0x0E38, 0xF719: 0x0E39, 0xF71A: 0x0E3A };
+function fixThaiText(s) {
+  if (!s) return s;
+  s = s.replace(/[\uF700-\uF71A]/g, c => String.fromCharCode(TH_PUA[c.charCodeAt(0)]));
+  // TIS-620 bytes decoded as Latin-1 (old Thai fonts): convert words made mostly of U+00A1–U+00FB
+  s = s.split(/(\s+)/).map(w => { const hi = (w.match(/[\u00A1-\u00FB]/g) || []).length; return hi >= 2 && hi / w.replace(/\s/g, '').length >= 0.6 ? w.replace(/[\u00A1-\u00FB]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xA0 + 0x0E00)) : w; }).join('');
+  return s.normalize('NFC');
+}
+// characters that mean the PDF's text layer can't be trusted (no proper Unicode mapping)
+const isGarbledText = (s, d) => {
+  if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFD\uE000-\uF8FF\u0080-\u009F]/.test(s)) return true;
+  const chars = [...s.replace(/\s/g, '')]; if (!chars.length) return false;
+  // characters outside ASCII / Latin-1 / Thai / common punctuation usually mean a broken text mapping
+  const odd = chars.filter(c => !/[\u0020-\u007E\u00A0-\u00FF\u0E00-\u0E7F\u2010-\u2027\u2030-\u205E\u20AC\u2122]/.test(c)).length;
+  if (odd >= 2 && odd / chars.length > 0.25) return true;
+  if (d && d.fk) { let miss = 0; for (const c of chars) { try { if (!d.fk.hasGlyphForCodePoint(c.codePointAt(0))) miss++; } catch (e) { } } if (miss >= 2) return true; }
+  return false;
+};
+const fixOcrThai = s => s.replace(/\u0E4D\u0E32/g, '\u0E33').replace(/([\u0E00-\u0E7F]) (?=[\u0E31-\u0E3A\u0E47-\u0E4E])/g, '$1');
+
 /* ---------- pdf.js document helpers ---------- */
 async function pageTextLines(pdfPage) {
   const vp = pdfPage.getViewport({ scale: 1 });
@@ -442,7 +466,7 @@ async function pageTextLines(pdfPage) {
       L.str += (gap > it.size * 0.2 && !/\s$/.test(L.str) ? ' ' : '') + it.str; L.w = Math.max(L.w, it.x + it.w - L.x); L.size = Math.max(L.size, it.size); L.items.push(it);
     } else lines.push({ str: it.str, x: it.x, base: it.base, size: it.size, w: it.w, font: it.font, style: it.style, items: [it] });
   }
-  lines.forEach(L => { L.y = L.base - L.size * 0.92; L.h = L.size * 1.22; L.str = L.str.replace(/\s+/g, ' ').trim(); });
+  lines.forEach(L => { L.y = L.base - L.size * 0.92; L.h = L.size * 1.22; L.str = fixThaiText(L.str).replace(/\s+/g, ' ').trim(); });
   return lines;
 }
 

@@ -62,7 +62,7 @@ const IC = {
 };
 const icon = (n, s = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${s}>${IC[n] || ''}</svg>`;
 
-const APP_VER = '20261119-9';
+const APP_VER = '20261203-10';
 /* ================= STATE ================= */
 const S = { bytes: null, name: '', pdf: null, ver: 0, history: [], redo: [], tool: 'home', wasLocked: false, sizes: [] };
 const main = document.getElementById('main');
@@ -767,6 +767,18 @@ function ellipsePath(x, y, w, h) { const k = 0.5523, rx = w / 2, ry = h / 2, cx 
 /* ================= OCR ================= */
 const OC = { tha: true, eng: true, range: '', mode: 'pdf', dpi: 300 };
 let OCR_WORKER = null, OCR_LANGS = '';
+/* read a single line of the page with OCR (used when the PDF's own text layer is unreadable) */
+async function ocrLine(pi, box) {
+  const worker = await getOcrWorker(['tha', 'eng']);
+  const page = await S.pdf.getPage(pi + 1); const sc = 5, pad = 3;
+  const x = Math.max(0, box.x - pad), y = Math.max(0, box.y - pad), w = box.w + pad * 2, h = box.h + pad * 2;
+  const vp = page.getViewport({ scale: sc, offsetX: -x * sc, offsetY: -y * sc });
+  const c = document.createElement('canvas'); c.width = Math.ceil(w * sc); c.height = Math.ceil(h * sc); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  await page.render({ canvasContext: g, viewport: vp }).promise;
+  try { await worker.setParameters({ tessedit_pageseg_mode: '7' }); } catch (e) { }
+  const { data } = await worker.recognize(c);
+  return fixOcrThai((data.text || '').replace(/\s*\n\s*/g, ' ').trim());
+}
 async function getOcrWorker(langs, onProg) {
   if (OCR_WORKER && OCR_LANGS === langs.join('+')) return OCR_WORKER;
   if (OCR_WORKER) { try { await OCR_WORKER.terminate(); } catch (e) { } OCR_WORKER = null; }
@@ -810,11 +822,12 @@ function renderOCR() {
         const pi = pages[cur]; const pg = await S.pdf.getPage(pi + 1); const sc = OC.dpi / 72; const vp = pg.getViewport({ scale: sc });
         const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
         await pg.render({ canvasContext: g, viewport: vp }).promise;
+        try { await worker.setParameters({ tessedit_pageseg_mode: '3' }); } catch (e) { }
         const { data } = await worker.recognize(c, {}, { text: true, blocks: true });
-        const txt = (data.text || ''); all += `===== หน้า ${pi + 1} =====\n${txt.trim()}\n\n`; $('#oOut').value = all;
+        const txt = fixOcrThai(data.text || ''); all += `===== หน้า ${pi + 1} =====\n${txt.trim()}\n\n`; $('#oOut').value = all;
         if (doc) { const page = doc.getPage(pi); const W = new PageWriter(doc, page);
           for (const b of data.blocks || []) for (const p of b.paragraphs || []) for (const ln of p.lines || []) {
-            const t = (ln.text || '').replace(/\n/g, ' ').trim(); if (!t) continue; const bb = ln.bbox;
+            const t = fixOcrThai((ln.text || '').replace(/\n/g, ' ').trim()); if (!t) continue; const bb = ln.bbox;
             const x = bb.x0 / sc, y = bb.y0 / sc, w = (bb.x1 - bb.x0) / sc, h = (bb.y1 - bb.y0) / sc; const size = h * 1.1;
             invisibleText(W, fontObj, t, x, y + h * 0.8, size, w); }
           W.finish(); }
