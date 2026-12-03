@@ -62,7 +62,7 @@ const IC = {
 };
 const icon = (n, s = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${s}>${IC[n] || ''}</svg>`;
 
-const APP_VER = '20261203-10';
+const APP_VER = '20261203-11';
 /* ================= STATE ================= */
 const S = { bytes: null, name: '', pdf: null, ver: 0, history: [], redo: [], tool: 'home', wasLocked: false, sizes: [] };
 const main = document.getElementById('main');
@@ -206,7 +206,7 @@ const TOOLS = [
 ];
 function renderNav() {
   $('#nav').innerHTML = TOOLS.map(t => t[0] === 'g' ? `<div class="grp">${t[1]}</div>` :
-    `<button class="tool ${S.tool === t[0] ? 'act' : ''}" data-t="${t[0]}" title="${esc(t[3])}">${icon(t[1])}<span>${t[2]}</span></button>`).join('');
+    `<button class="tool ${S.tool === t[0] ? 'act' : ''}" data-t="${t[0]}" title="${esc(t[3])}">${icon(t[1])}<span>${t[2]}</span></button>`).join('') + `<div class="ver">v${APP_VER}</div>`;
   $$('#nav .tool').forEach(b => b.onclick = () => go(b.dataset.t));
 }
 async function go(tool) {
