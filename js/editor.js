@@ -153,7 +153,8 @@ function propsHTML() {
     <span class="seg sm"><button data-al="left" title="ชิดซ้าย">${icon('alL')}</button><button data-al="center" title="กึ่งกลาง">${icon('alC')}</button><button data-al="right" title="ชิดขวา">${icon('alR')}</button></span>
     <label class="mini" title="ระยะบรรทัด">↕<input class="inp num" type="number" id="pLH" min="0.6" max="3" step="0.1" value="${p.lh}"></label>
     <label class="mini" title="ระยะตัวอักษร">↔<input class="inp num" type="number" id="pLS" min="-20" max="100" step="1" value="${p.ls}"></label>
-    <label class="mini" title="สีพื้นหลังข้อความ">พื้น<input type="color" id="pBg" value="${p.bg === 'none' ? '#ffffff' : p.bg}"><button class="btn xs" id="pBgN" title="ไม่มีพื้น">✕</button></label></span>
+    <label class="mini" title="สีพื้นหลังข้อความ">พื้น<input type="color" id="pBg" value="${p.bg === 'none' ? '#ffffff' : p.bg}"><button class="btn xs" id="pBgN" title="ไม่มีพื้น">✕</button></label>
+    <button class="btn xs" id="pOcr" title="อ่านข้อความต้นฉบับจากภาพด้วย OCR (ใช้เมื่อข้อความที่ดึงมาเป็นตัวอักษรแปลก ๆ)">${icon('ocr')} อ่านจากภาพ (OCR)</button></span>
   <span class="pg g-color"><span class="mini">สี</span><input type="color" id="pColor" value="${p.color}">${sw('c', ['#111111', '#1d3fd6', '#d7372b', '#15803d', '#ffe14d', '#ffffff'])}</span>
   <span class="pg g-fill"><span class="mini">เติม</span><input type="color" id="pFill" value="${p.fill === 'none' ? '#ffffff' : p.fill}">${sw('f', ['none', '#ffffff', '#ffe14d', '#dbeafe', '#111111'])}</span>
   <span class="pg g-width"><span class="mini">เส้น</span><input type="range" id="pWidth" min="0" max="30" value="${p.width}"><b id="pWv" class="mini">${p.width}</b></span>
@@ -210,6 +211,7 @@ function ctxGroups() {
 }
 function syncPropsUI() {
   const box = $('#eProps'); if (!box) return; const gs = ctxGroups();
+  { const so = selObj(); const b = $('#pOcr'); if (b) b.style.display = so && so._line ? '' : 'none'; }
   $$('.pg', box).forEach(el => { const k = [...el.classList].find(c => c.startsWith('g-')).slice(2); el.style.display = gs.includes(k) ? '' : 'none'; });
   const o = selObj(); const p = E.p; const t = o ? o.type : E.tool;
   const col = o ? (o.color || p.color) : (t === 'hl' ? p.hlColor : t === 'pen' ? p.penColor : (t === 'rect' || t === 'ellipse' || t === 'line' || t === 'arrow') ? p.stroke : t === 'white' ? '#ffffff' : p.color);
@@ -257,6 +259,12 @@ function wireEditUI() {
   [['pB', 'bold'], ['pI', 'italic'], ['pU', 'underline'], ['pS', 'strike']].forEach(([id, k]) => $('#' + id).onclick = () => { const o = selObj(); const cur = o && o.type === 'text' ? o[k] : E.p[k]; applyProp(k, !cur); syncPropsUI(); });
   $$('[data-al]').forEach(b => b.onclick = () => { applyProp('align', b.dataset.al); syncPropsUI(); });
   $('#pLH').oninput = e => applyProp('lh', clamp(+e.target.value || 1, 0.6, 3)); $('#pLS').oninput = e => applyProp('ls', +e.target.value || 0);
+  $('#pOcr').onmousedown = e => e.preventDefault(); // keep the text box focused
+  $('#pOcr').onclick = async () => { const o = selObj(); if (!o || !o._line) return; const pi = E.sel.p;
+    try { busy(true, 'กำลังอ่านข้อความจากภาพด้วย OCR…'); const t = await ocrLine(pi, o._line); busy(false);
+      if (!t) return toast('อ่านไม่ออก — พิมพ์ข้อความเองได้เลย', 'err');
+      pushUndo(); o.text = t; if (E.editing && E.editing.o === o) { E.editing.ta.value = t; fitTA(); E.editing.ta.focus(); E.editing.ta.select(); } redraw(pi); toast('อ่านด้วย OCR แล้ว — กรุณาตรวจทาน', 'ok');
+    } catch (e) { busy(false); toast('OCR ไม่สำเร็จ: ' + (e.message || e), 'err'); } };
   $('#pBg').oninput = e => applyProp('bg', e.target.value); $('#pBgN').onclick = () => applyProp('bg', 'none');
   $('#pColor').oninput = e => applyProp('color', e.target.value);
   $$('[data-c]', $('#eProps')).forEach(s => s.onclick = () => { applyProp('color', s.dataset.c); syncPropsUI(); });
@@ -539,6 +547,8 @@ async function editExisting(P, p) {
   arr.push({ type: 'white', x: l.x - 1.5, y: l.y - 0.5, w: l.w + 3, h: l.h + 1, color: bg, _orig: true, _line: { x: l.x, y: l.y, w: l.w, h: l.h } });
   const o = { type: 'text', text: startText, font, bold, italic, underline: false, strike: false, align: 'left', color: fg, bg: 'none', lh: 1, ls: 0, size: Math.round(l.size * 10) / 10, opacity: 100, x: l.x, y: l.y };
   try { const F = await ensureFace(o); const L = layoutText(o, F); o.y = l.base - L.asc; } catch (e) { toast(e.message, 'err'); }
+  o._line = { x: l.x, y: l.y, w: l.w, h: l.h };
+  try { console.info('[PDF Studio] original line codepoints:', [...l.str].map(c => c.codePointAt(0).toString(16)).join(' ')); } catch (e) { }
   arr.push(o); E.sel = { p: P.pi, i: arr.length - 1 }; Object.assign(E.p, { font, bold, italic, size: o.size, color: fg });
   P.lines = P.lines.filter(x => x !== l); syncPropsUI(); redraw(P.pi); editText(P, o, false, true);
 }
