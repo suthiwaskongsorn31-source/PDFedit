@@ -4,6 +4,7 @@
    ===================================================================== */
 const IC = {
   open:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  home:'<path d="m3 10 9-7 9 7"/><path d="M5 9v11h5v-6h4v6h5V9"/>',
   undo:'<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
   redo:'<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>',
   download:'<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
@@ -62,7 +63,7 @@ const IC = {
 };
 const icon = (n, s = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${s}>${IC[n] || ''}</svg>`;
 
-const APP_VER = '20261203-13';
+const APP_VER = '20261203-14';
 /* ================= STATE ================= */
 const S = { bytes: null, name: '', pdf: null, ver: 0, history: [], redo: [], tool: 'home', wasLocked: false, sizes: [] };
 const main = document.getElementById('main');
@@ -187,6 +188,7 @@ document.addEventListener('pointerdown', closeFontPop);
 
 /* ================= NAV ================= */
 const TOOLS = [
+  ['home', 'home', 'หน้าแรก', 'กลับหน้าแรก'],
   ['g', 'แก้ไข'],
   ['edit', 'edit', 'แก้ไข / เขียน / เซ็น', 'แก้ข้อความเดิม พิมพ์ไทย วาด เซ็น ตราประทับ'],
   ['forms', 'form', 'กรอกฟอร์ม', 'กรอกช่องฟอร์ม PDF ภาษาไทยสมบูรณ์'],
@@ -240,12 +242,16 @@ function renderHome() {
   main.innerHTML = `<div class="wrap">
     <div class="hero"><div><h1>${S.tool === 'home' || !t ? 'จัดการและแก้ไข PDF แบบมืออาชีพ' : esc(t[2])}</h1>
     <p class="sub">${S.tool === 'home' || !t ? 'ภาษาไทยสระ-วรรณยุกต์ไม่ลอย · ฟอนต์ไทย 33 ตระกูล หนา/เอียงครบ · ประมวลผลในเครื่องคุณ 100%' : 'เปิดไฟล์ PDF ก่อนเพื่อใช้เครื่องมือนี้'}</p></div></div>
-    ${dropZone()}
+    ${S.bytes && S.tool === 'home' ? `<div class="card curdoc"><div class="cdicon">${icon('file')}</div><div style="flex:1;min-width:0"><div class="hint">ไฟล์ที่เปิดอยู่</div><b class="ell" style="display:block">${esc(S.name)}</b><span class="hint">${S.pdf.numPages} หน้า · ${fmtSize(S.bytes.length)}</span></div>
+      <button class="btn pri" id="hmCont">${icon('edit')} แก้ไขต่อ</button><button class="btn" id="hmDl">${icon('download')} ดาวน์โหลด</button></div>
+      <p class="hint" style="margin:-4px 0 12px">หรือเปิดไฟล์ใหม่ด้านล่าง (ไฟล์ที่เปิดอยู่จะถูกแทนที่)</p>` : ''}
+    ${dropZone(S.bytes ? 'เปิดไฟล์อื่น — ลากไฟล์มาวางที่นี่' : undefined)}
     <div class="privacy">${icon('shield', 'width="15" height="15"')} ไฟล์ไม่ถูกอัปโหลดไปที่ใด ทุกอย่างทำงานในเบราว์เซอร์ของคุณ · เวอร์ชัน ${APP_VER}</div>
-    <div class="feat">${TOOLS.filter(x => x[0] !== 'g').map(f => `<div class="f" data-t="${f[0]}">${icon(f[1])}<div><b>${f[2]}</b><span>${f[3]}</span></div></div>`).join('')}</div>
+    <div class="feat">${TOOLS.filter(x => x[0] !== 'g' && x[0] !== 'home').map(f => `<div class="f" data-t="${f[0]}">${icon(f[1])}<div><b>${f[2]}</b><span>${f[3]}</span></div></div>`).join('')}</div>
   </div>`;
   wireDrop();
-  $$('.feat .f').forEach(f => f.onclick = () => { S.tool = f.dataset.t; renderTool(); });
+  if ($('#hmCont')) { $('#hmCont').onclick = () => go('edit'); $('#hmDl').onclick = () => downloadCurrent(); }
+  $$('.feat .f').forEach(f => f.onclick = () => go(f.dataset.t));
 }
 function previewCtl(id) { return `<div class="row" style="justify-content:center;margin-bottom:10px"><button class="btn sm" id="${id}P">${icon('left')}</button><span class="hint" id="${id}N" style="min-width:80px;text-align:center"></span><button class="btn sm" id="${id}X">${icon('right')}</button></div>`; }
 async function previewWith(canvas, pi, width, drawFn) {
@@ -1053,6 +1059,7 @@ async function docRedo() {
 }
 function initShell() {
   $$('[data-i]').forEach(e => e.innerHTML = icon(e.dataset.i));
+  $('.logo').style.cursor = 'pointer'; $('.logo').onclick = () => go('home');
   $('#bSave').onclick = () => downloadCurrent();
   $('#bOpen').onclick = async () => { const f = await pickFiles(); if (f.length) openFiles(f); };
   $('#bUndo').onclick = docUndo; $('#bRedo').onclick = docRedo;
