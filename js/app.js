@@ -62,7 +62,7 @@ const IC = {
 };
 const icon = (n, s = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${s}>${IC[n] || ''}</svg>`;
 
-const APP_VER = '20261203-12';
+const APP_VER = '20261203-13';
 /* ================= STATE ================= */
 const S = { bytes: null, name: '', pdf: null, ver: 0, history: [], redo: [], tool: 'home', wasLocked: false, sizes: [] };
 const main = document.getElementById('main');
@@ -1064,6 +1064,13 @@ function initShell() {
     if (S.tool === 'edit' && S.bytes && [...e.dataTransfer.files].every(isImg) && typeof placeImage === 'function') { [...e.dataTransfer.files].forEach(async f => placeImage(await fileToDataURL(f), 220)); return; }
     openFiles(e.dataTransfer.files); });
   window.addEventListener('beforeunload', e => { if (S.bytes) { e.preventDefault(); e.returnValue = ''; } });
+  // never zoom the whole web page: Ctrl+wheel / pinch only scale document content
+  window.addEventListener('wheel', e => { if (e.ctrlKey || e.metaKey) { e.preventDefault();
+    if (S.tool === 'organize' && ORG && $('#oSz')) { ORG.size = clamp(ORG.size * Math.exp(-e.deltaY * 0.003), 110, 300); $('#oSz').value = ORG.size; $('#pgrid').style.setProperty('--ps', ORG.size + 'px'); } } }, { passive: false });
+  ['gesturestart', 'gesturechange'].forEach(ev => document.addEventListener(ev, e => e.preventDefault(), { passive: false }));
+  document.addEventListener('keydown', e => { if (!(e.ctrlKey || e.metaKey) || !['=', '+', '-', '_', '0'].includes(e.key)) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (S.tool === 'edit' && S.bytes && typeof setZoom === 'function') { if (e.key === '0') $('#eZv')?.click(); else setZoom(E.zoom * (e.key === '-' || e.key === '_' ? 1 / 1.2 : 1.2)); } }, true);
   document.addEventListener('keydown', e => {
     const tag = (e.target.tagName || '').toLowerCase(); if (tag === 'input' || tag === 'textarea' || tag === 'select' || $('.mback')) return;
     const mod = e.ctrlKey || e.metaKey;

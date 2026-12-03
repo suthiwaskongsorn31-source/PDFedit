@@ -193,7 +193,7 @@ function renderEdit() {
     <div class="ed-body"><div class="ed-rail ${E.rail ? '' : 'hidden'}" id="eRail"></div><div class="ed-scroll" id="eScroll"><div class="epages" id="ePages"></div></div></div>
   </div>`;
   if (!E.zoomSet) { E.zoomSet = true; const sc = $('#eScroll'); const maxW = Math.max(...S.sizes.map(s => s[0])); E.zoom = clamp(Math.min(1.25, (sc.clientWidth - 48) / maxW), 0.3, 4); $('#eZv').textContent = Math.round(E.zoom * 100) + '%'; }
-  wireEditUI(); buildRail(); buildEditPages(); setETool(E.tool, true); updUndoBtns();
+  wireEditUI(); buildRail(); buildEditPages(); wireContentZoom(); setETool(E.tool, true); updUndoBtns();
 }
 const HINTS = {
   select: 'คลิกเพื่อเลือก · ลากเพื่อย้าย · ลากมุมขวาล่างเพื่อปรับขนาด (ข้อความ: กำหนดความกว้างตัดบรรทัด, Shift = ขยายตัวอักษร) · ดับเบิลคลิกเพื่อแก้ข้อความ',
@@ -316,7 +316,32 @@ async function placeImage(url, width) {
   setETool('select', true); E.sel = { p: pi, i: E.annots[pi].length - 1 }; syncPropsUI(); redraw(pi); updUndoBtns();
   toast('ลากเพื่อย้าย · ลากมุมขวาล่างเพื่อปรับขนาด');
 }
-function setZoom(z) { finishText(); const sc = $('#eScroll'); const pi = visiblePage(); E.zoom = clamp(z, 0.3, 4); $('#eZv').textContent = Math.round(E.zoom * 100) + '%'; buildEditPages(); E.pages[pi]?.wrap.scrollIntoView({ block: 'start' }); }
+function setZoom(z, anchor) {
+  finishText(); const sc = $('#eScroll'); if (!sc) return; const old = E.zoom; z = clamp(z, 0.25, 5);
+  const r = sc.getBoundingClientRect(); const ax = anchor ? anchor.x : r.left + sc.clientWidth / 2, ay = anchor ? anchor.y : r.top + sc.clientHeight / 2;
+  // pick the page under the anchor and remember the document point there (in page units)
+  let pi = visiblePage(); E.pages.forEach((P, i) => { const b = P.wrap.getBoundingClientRect(); if (ay >= b.top - 13 && ay <= b.bottom + 13) pi = i; });
+  const b0 = E.pages[pi]?.wrap.getBoundingClientRect(); const ux = b0 ? (ax - b0.left) / old : 0, uy = b0 ? (ay - b0.top) / old : 0;
+  E.zoom = z; $('#eZv').textContent = Math.round(E.zoom * 100) + '%'; buildEditPages();
+  const b1 = E.pages[pi]?.wrap.getBoundingClientRect(); if (!b1) return;
+  sc.scrollLeft += (b1.left + ux * z) - ax; sc.scrollTop += (b1.top + uy * z) - ay;
+}
+/* content-only zoom: Ctrl/⌘ + wheel, trackpad pinch, two-finger pinch — never the whole web page */
+function wireContentZoom() {
+  const sc = $('#eScroll'); if (!sc) return; const box = $('#ePages');
+  let live = 1, anchor = null, t = 0;
+  const preview = (k, a) => { live = clamp(E.zoom * k, 0.25, 5) / E.zoom; anchor = a; const r = sc.getBoundingClientRect(); const bx = box.getBoundingClientRect();
+    box.style.transformOrigin = `${a.x - bx.left}px ${a.y - bx.top}px`; box.style.transform = `scale(${live})`; $('#eZv').textContent = Math.round(E.zoom * live * 100) + '%'; };
+  const commit = () => { if (live === 1) return; const z = E.zoom * live; box.style.transform = ''; live = 1; setZoom(z, anchor); };
+  sc.addEventListener('wheel', e => { if (!(e.ctrlKey || e.metaKey)) return; e.preventDefault();
+    const k = Math.exp(-clamp(e.deltaY, -120, 120) * (e.deltaMode === 1 ? 0.04 : 0.0016)); preview(live * k, { x: e.clientX, y: e.clientY }); clearTimeout(t); t = setTimeout(commit, 180); }, { passive: false });
+  let pinch = null;
+  const dist = ts => Math.hypot(ts[0].clientX - ts[1].clientX, ts[0].clientY - ts[1].clientY);
+  sc.addEventListener('touchstart', e => { if (e.touches.length === 2) { pinch = { d: dist(e.touches), c: { x: (e.touches[0].clientX + e.touches[1].clientX) / 2, y: (e.touches[0].clientY + e.touches[1].clientY) / 2 } }; } }, { passive: true });
+  sc.addEventListener('touchmove', e => { if (!pinch || e.touches.length !== 2) return; e.preventDefault(); preview(dist(e.touches) / pinch.d, pinch.c); }, { passive: false });
+  sc.addEventListener('touchend', e => { if (pinch && e.touches.length < 2) { pinch = null; commit(); } });
+  ['gesturestart', 'gesturechange'].forEach(ev => sc.addEventListener(ev, e => e.preventDefault(), { passive: false })); // Safari page-zoom gestures
+}
 
 /* ---------- rail ---------- */
 function buildRail() {
@@ -605,6 +630,9 @@ function editKey(e) {
   if (mod && k === 'd') { e.preventDefault(); dupSel(); return true; }
   if (mod && k === 'c' && selObj()) { E.clip = cloneObj(selObj()); toast('คัดลอกแล้ว'); return true; }
   if (mod && k === 'v' && E.clip) { e.preventDefault(); const pi = visiblePage(); pushUndo(); const c = cloneObj(E.clip); moveObj(c, 14, 14); E.clip = cloneObj(c); (E.annots[pi] ||= []).push(c); E.sel = { p: pi, i: E.annots[pi].length - 1 }; redraw(pi); updUndoBtns(); return true; }
+  if (mod && (k === '=' || k === '+')) { e.preventDefault(); setZoom(E.zoom * 1.2); return true; }
+  if (mod && (k === '-' || k === '_')) { e.preventDefault(); setZoom(E.zoom / 1.2); return true; }
+  if (mod && k === '0') { e.preventDefault(); $('#eZv').click(); return true; }
   if (mod && k === 'f') { e.preventDefault(); $('#eQ').focus(); return true; }
   if (mod) return false;
   if ((e.key === 'Delete' || e.key === 'Backspace') && selObj()) { e.preventDefault(); deleteSel(); return true; }
